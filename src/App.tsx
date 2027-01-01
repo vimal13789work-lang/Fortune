@@ -41,7 +41,8 @@ export function App() {
     localStorage.setItem('arsha_lang', language);
   }, [language]);
 
-  useEffect(() => {
+  const loadBootData = () => {
+    setBootError(null);
     Promise.all([api.engines(), api.libraries(), api.health(), api.me()])
       .then(([engRes, libRes, healthRes, meRes]) => {
         setEngines(engRes.engines);
@@ -52,8 +53,14 @@ export function App() {
         }
       })
       .catch((err) => {
-        setBootError(err?.message || 'Could not reach the backend server. Ensure Express is running on port 3001.');
+        setBootError(
+          err?.message || 'Could not reach the backend server. Ensure Express is running on port 3001.'
+        );
       });
+  };
+
+  useEffect(() => {
+    loadBootData();
 
     getAllOfflineLibraries()
       .then((records) => setOfflineIds(new Set(records.map((r) => r.engineId))))
@@ -94,10 +101,17 @@ export function App() {
         {bootError && (
           <div
             role="alert"
-            className="mb-6 rounded-xl p-4 text-sm"
+            className="mb-6 rounded-xl p-4 text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3"
             style={{ background: 'rgba(210,92,114,0.14)', border: '1px solid rgba(210,92,114,0.45)', color: 'var(--accent-rose)' }}
           >
-            {bootError}
+            <span className="leading-relaxed">{bootError}</span>
+            <button
+              type="button"
+              onClick={loadBootData}
+              className="btn-outline-gold px-3.5 py-1.5 rounded-lg text-xs font-semibold shrink-0 cursor-pointer"
+            >
+              {language === 'hi' ? 'पुनः प्रयास करें' : 'Retry'}
+            </button>
           </div>
         )}
 

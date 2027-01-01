@@ -269,11 +269,12 @@ test('Personal Gemini API key encryption, masking, linked/not_working/not_availa
   const originalFetch = globalThis.fetch;
 
   try {
-    // 1. Register user
+    // 1. Register user (unique email to avoid cross-run collision)
+    const testEmail = `key-${Date.now()}-${Math.floor(Math.random() * 10000)}@example.com`;
     const reg = await originalFetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'Key Tester', email: 'key@example.com', password: 'StrongPassword123!' }),
+      body: JSON.stringify({ name: 'Key Tester', email: testEmail, password: 'StrongPassword123!' }),
     });
     assert.equal(reg.status, 201);
     const cookie = reg.headers.get('set-cookie')?.split(';')[0] || '';
@@ -339,10 +340,55 @@ test('Personal Gemini API key encryption, masking, linked/not_working/not_availa
     ).json()) as any;
     assert.equal(removed.status, 'not_available');
     assert.equal(removed.hasPersonalKey, false);
+
+    // Cleanup test user
+    await originalFetch(`${baseUrl}/api/auth/me`, {
+      method: 'DELETE',
+      headers: { Cookie: cookie },
+    });
   } finally {
     globalThis.fetch = originalFetch;
     server.close();
     closeDb();
     fs.rmSync(keyTmp, { recursive: true, force: true });
   }
+});
+
+test('Serverless path resolves to /tmp, Vercel api/index handler returns JSON for /api/* and 404 JSON for unknown /api paths', async () => {
+  const { resolveDataDir } = await import('../server/config.js');
+  const vercelDir = resolveDataDir({ VERCEL: '1' } as any);
+  assert.ok(vercelDir.startsWith(os.tmpdir()), `Expected serverless dir under ${os.tmpdir()}, got ${vercelDir}`);
+
+  const { default: handler } = await import('../api/index.js');
+  const http = await import('node:http');
+  const server = http.createServer((req, res) => handler(req, res));
+  server.listen(0);
+  const baseUrl = `http://127.0.0.1:${(server.address() as any).port}`;
+
+  try {
+    const rHealth = await fetch(`${baseUrl}/api/health`);
+    assert.equal(rHealth.status, 200);
+    assert.match(rHealth.headers.get('content-type') || '', /application\/json/);
+
+    const r404 = await fetch(`${baseUrl}/api/nonexistent-route`);
+    assert.equal(r404.status, 404);
+    assert.match(r404.headers.get('content-type') || '', /application\/json/);
+    const body404 = (await r404.json()) as any;
+    assert.ok(body404.error);
+  } finally {
+    server.close();
+    closeDb();
+  }
+});
+
+test('readJsonResponse produces a clear diagnostic error instead of SyntaxError when receiving HTML', async () => {
+  const { readJsonResponse } = await import('../src/lib/api.js');
+  const fakeHtml = new Response('<!doctype html><html><body>SPA</body></html>', {
+    status: 200,
+    headers: { 'content-type': 'text/html; charset=utf-8' },
+  });
+  await assert.rejects(
+    () => readJsonResponse(fakeHtml, '/api/engines'),
+    /returned HTML instead of JSON/i
+  );
 });

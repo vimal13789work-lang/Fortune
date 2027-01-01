@@ -23,10 +23,16 @@ export function createApp() {
     next();
   });
 
-  // CORS only when ALLOWED_ORIGIN is explicitly cross-origin
+  // CORS when ALLOWED_ORIGIN is explicitly cross-origin, local dev, or Vercel preview/production
   app.use((req, res, next) => {
     const origin = req.headers.origin;
-    if (origin && (origin === config.allowedOrigin || origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:'))) {
+    if (
+      origin &&
+      (origin === config.allowedOrigin ||
+        origin.startsWith('http://localhost:') ||
+        origin.startsWith('http://127.0.0.1:') ||
+        /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin))
+    ) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');
@@ -47,8 +53,12 @@ export function createApp() {
   app.use(express.json({ limit: '18mb' }));
   app.use(attachUser);
 
-  // Sync Engine Registry metadata into SQLite
-  syncEngineRegistryToDb();
+  // Sync Engine Registry metadata into SQLite without killing cold start on read-only FS
+  try {
+    syncEngineRegistryToDb();
+  } catch (err: any) {
+    console.warn('Warning: could not sync engine registry to SQLite:', err?.message || err);
+  }
 
   // API routes
   app.use('/api/health', healthRoutes);

@@ -1,10 +1,15 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "npm run build:client",
+  "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "functions": {
+    "api/index.ts": {
+      "maxDuration": 30
+    }
+  },
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/index" },
-    { "source": "/((?!api/|assets/|ads\\.txt|favicon\\.svg).*)", "destination": "/index.html" }
+    { "source": "/((?!api(?:/|$)|assets/|ads\\.txt|favicon\\.svg|hero-celestial\\.jpg).*)", "destination": "/index.html" }
   ],
   "headers": [
     {

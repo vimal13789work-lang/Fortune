@@ -1,3 +1,5 @@
+import { apiUrl, readJsonResponse } from './api';
+
 /**
  * Genuine IndexedDB offline knowledge library store with:
  * - Chunked HTTP Range downloads (supports real pause, resume, retry)
@@ -116,9 +118,9 @@ export async function downloadLibraryWithRange(
   let state = activeDownloads.get(engineId);
 
   if (!state) {
-    const manifestRes = await fetch(`/api/libraries/${encodeURIComponent(engineId)}/manifest`);
-    if (!manifestRes.ok) throw new Error('Failed to fetch library manifest.');
-    const manifest = await manifestRes.json();
+    const manifestPath = `/api/libraries/${encodeURIComponent(engineId)}/manifest`;
+    const manifestRes = await fetch(apiUrl(manifestPath), { credentials: 'include' });
+    const manifest = await readJsonResponse<any>(manifestRes, manifestPath);
     state = {
       chunks: [],
       downloadedBytes: 0,
@@ -155,7 +157,8 @@ export async function downloadLibraryWithRange(
 
       const start = state.downloadedBytes;
       const end = Math.min(start + CHUNK_SIZE - 1, state.totalBytes - 1);
-      const res = await fetch(`/api/libraries/${encodeURIComponent(engineId)}/download`, {
+      const res = await fetch(apiUrl(`/api/libraries/${encodeURIComponent(engineId)}/download`), {
+        credentials: 'include',
         headers: { Range: `bytes=${start}-${end}` },
       });
 

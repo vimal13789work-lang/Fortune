@@ -12,8 +12,54 @@ import type {
   TarotCard,
 } from '../types';
 
+const rawApiBase = String((import.meta as any).env?.VITE_API_BASE_URL || '').trim();
+export const API_BASE_URL = rawApiBase.replace(/\/+$/, '');
+
+export function apiUrl(path: string): string {
+  if (/^https?:\/\//i.test(path)) return path;
+  return `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
+export async function readJsonResponse<T>(res: Response, url: string): Promise<T> {
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  const text = await res.text();
+  const trimmed = text.trim();
+
+  const looksLikeHtml =
+    contentType.includes('text/html') ||
+    trimmed.toLowerCase().startsWith('<!doctype') ||
+    trimmed.toLowerCase().startsWith('<html');
+
+  if (looksLikeHtml) {
+    throw new Error(
+      `Backend API "${url}" returned HTML instead of JSON (HTTP ${res.status}). ` +
+        `This usually means the Express backend server is not running on this origin, or the host's SPA rewrite caught /api/*. ` +
+        `Run "npm run dev" / "npm start", deploy api/index.ts on Vercel, or set VITE_API_BASE_URL to your backend URL.`
+    );
+  }
+
+  let data: any = null;
+  if (trimmed) {
+    try {
+      data = JSON.parse(trimmed);
+    } catch {
+      throw new Error(
+        res.ok
+          ? `Backend API "${url}" returned invalid JSON.`
+          : `Request to "${url}" failed with HTTP ${res.status}.`
+      );
+    }
+  }
+
+  if (!res.ok) {
+    throw new Error(data?.error || `Request failed with HTTP ${res.status}`);
+  }
+  return data as T;
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
+  const fullUrl = apiUrl(url);
+  const res = await fetch(fullUrl, {
     credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
@@ -22,11 +68,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     ...init,
   });
 
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-    throw new Error(body.error || `Request failed with HTTP ${res.status}`);
-  }
-  return res.json() as Promise<T>;
+  return readJsonResponse<T>(res, url);
 }
 
 export const api = {
@@ -105,14 +147,19 @@ export const api = {
     requestJson<{ dreams: DreamEntry[] }>(`/api/readings/dreams${q ? `?q=${encodeURIComponent(q)}` : ''}`),
 
   async downloadReportPdf(report: StructuredReport) {
-    const res = await fetch('/api/readings/export-pdf', {
+    const res = await fetch(apiUrl('/api/readings/export-pdf'), {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ report }),
     });
     if (!res.ok) {
+      await readJsonResponse(res, '/api/readings/export-pdf');
       throw new Error('Failed to generate PDF report.');
+    }
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (!contentType.includes('application/pdf')) {
+      throw new Error('Backend did not return a valid PDF response.');
     }
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
@@ -138,15 +185,11 @@ export const api = {
     fd.append('angleLabel', params.angleLabel);
     fd.append('consentStore', params.consentStore ? 'true' : 'false');
     fd.append('qualityJson', params.qualityJson);
-    const res = await fetch('/api/uploads', {
+    const res = await fetch(apiUrl('/api/uploads'), {
       method: 'POST',
       credentials: 'include',
       body: fd,
     });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({ error: 'Upload failed' }));
-      throw new Error(body.error || 'Upload failed');
-    }
-    return res.json() as Promise<{ id?: string; stored: boolean; sha256: string }>;
+    return readJsonResponse<{ id?: string; stored: boolean; sha256: string }>(res, '/api/uploads');
   },
 };
