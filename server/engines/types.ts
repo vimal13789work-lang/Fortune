@@ -120,6 +120,7 @@ export interface EngineRunInput {
   data: Record<string, any>;
   images?: UploadedImageInput[];
   simulateKnowledgeFailure?: boolean;
+  apiKeyOverride?: string | null;
 }
 
 export interface ReportSections {

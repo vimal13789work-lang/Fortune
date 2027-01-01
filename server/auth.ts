@@ -2,6 +2,9 @@ import crypto from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
 import { getDb } from './db.js';
 import { config } from './config.js';
+import { decryptSecret } from './crypto.js';
+
+export type GeminiKeyStatus = 'linked' | 'not_available' | 'not_working';
 
 export interface PublicUser {
   id: string;
@@ -11,6 +14,11 @@ export interface PublicUser {
   theme: 'dark' | 'light';
   storeImagesConsent: boolean;
   modelTrainingConsent: boolean;
+  hasPersonalGeminiKey: boolean;
+  geminiKeyMask: string | null;
+  geminiKeyStatus: GeminiKeyStatus;
+  geminiKeyError: string | null;
+  geminiKeyCheckedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -42,6 +50,10 @@ export function hashToken(rawToken: string): string {
 }
 
 export function mapUserRow(row: any): PublicUser {
+  const hasKey = Boolean(row.gemini_api_key_enc);
+  const rawStatus = row.gemini_key_status;
+  const status: GeminiKeyStatus =
+    rawStatus === 'linked' || rawStatus === 'not_working' ? rawStatus : hasKey ? 'not_working' : 'not_available';
   return {
     id: row.id,
     email: row.email,
@@ -50,9 +62,27 @@ export function mapUserRow(row: any): PublicUser {
     theme: row.theme === 'light' ? 'light' : 'dark',
     storeImagesConsent: Boolean(row.store_images_consent),
     modelTrainingConsent: Boolean(row.model_training_consent),
+    hasPersonalGeminiKey: hasKey,
+    geminiKeyMask: row.gemini_key_mask || null,
+    geminiKeyStatus: status,
+    geminiKeyError: row.gemini_key_error || null,
+    geminiKeyCheckedAt: row.gemini_key_checked_at || null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+export function getUserDecryptedGeminiKey(userId: string): string | null {
+  try {
+    const db = getDb();
+    const row = db
+      .prepare(`SELECT gemini_api_key_enc FROM users WHERE id = ?`)
+      .get(userId) as { gemini_api_key_enc?: string | null } | undefined;
+    if (!row?.gemini_api_key_enc) return null;
+    return decryptSecret(row.gemini_api_key_enc);
+  } catch {
+    return null;
+  }
 }
 
 export function createSession(userId: string, res: Response): string {

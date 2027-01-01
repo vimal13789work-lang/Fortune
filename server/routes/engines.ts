@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { z } from 'zod';
 import { getEngine, listAllManifests } from '../engines/registry.js';
 import { getDb } from '../db.js';
+import { getUserDecryptedGeminiKey } from '../auth.js';
 import { FULL_TAROT_DECK, TAROT_SPREADS } from '../engines/shared/tarotDeck.js';
 import { RAMAL_FIGURES } from '../engines/other-vidyas/engine.js';
 import { extractDreamSymbols } from '../engines/dream-science/engine.js';
@@ -85,12 +86,14 @@ router.post('/:id/read', async (req, res) => {
   }
 
   try {
+    const personalKey = req.user ? getUserDecryptedGeminiKey(req.user.id) : null;
     const report = await engine.run({
       language: parsed.data.language,
       depth: parsed.data.depth,
       question: parsed.data.question,
       data: parsed.data.data,
       images: parsed.data.images,
+      apiKeyOverride: personalKey,
     });
 
     const readingId = crypto.randomUUID();

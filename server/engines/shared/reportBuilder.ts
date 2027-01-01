@@ -79,6 +79,7 @@ Depth requirement: ${input.depth.toUpperCase()} (${
     images: geminiImages,
     temperature: engine.manifest.aiModelConfig.temperature,
     jsonMode: true,
+    apiKeyOverride: input.apiKeyOverride,
   });
 
   if (geminiResult.ok && geminiResult.text) {
@@ -98,7 +99,9 @@ Depth requirement: ${input.depth.toUpperCase()} (${
         title,
         generatedAt: now,
         aiMode: 'gemini_live',
-        aiModeLabel: `Live Gemini AI (${geminiResult.model})`,
+        aiModeLabel: `Live Gemini AI (${geminiResult.model}${
+          geminiResult.keySource === 'user' ? ' · Personal Key' : ''
+        })`,
         uncertaintyLevel: 'moderate',
         retrievalSummary: {
           hitsCount: retrieval.hits.length,

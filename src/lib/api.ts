@@ -1,6 +1,7 @@
 import type {
   DreamEntry,
   EngineManifest,
+  GeminiKeyInfo,
   HealthStatus,
   Language,
   LibrarySummary,
@@ -38,6 +39,11 @@ export const api = {
   logout: () => requestJson<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
   updateProfile: (payload: Partial<Pick<PublicUser, 'name' | 'language' | 'theme' | 'storeImagesConsent' | 'modelTrainingConsent'>>) =>
     requestJson<{ user: PublicUser }>('/api/auth/profile', { method: 'PATCH', body: JSON.stringify(payload) }),
+  getGeminiKeyStatus: () => requestJson<GeminiKeyInfo>('/api/auth/gemini-key'),
+  saveGeminiKey: (apiKey: string) =>
+    requestJson<GeminiKeyInfo>('/api/auth/gemini-key', { method: 'PUT', body: JSON.stringify({ apiKey }) }),
+  testGeminiKey: () => requestJson<GeminiKeyInfo>('/api/auth/gemini-key/test', { method: 'POST' }),
+  removeGeminiKey: () => requestJson<GeminiKeyInfo>('/api/auth/gemini-key', { method: 'DELETE' }),
   deleteAccount: () => requestJson<{ ok: boolean }>('/api/auth/me', { method: 'DELETE' }),
 
   engines: () => requestJson<{ engines: EngineManifest[] }>('/api/engines'),

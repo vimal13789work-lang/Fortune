@@ -107,9 +107,11 @@ export function App() {
             offlineIds={offlineIds}
             health={health}
             language={language}
+            personalKeyStatus={user?.geminiKeyStatus}
             onStartEngine={handleStartEngine}
             onOpenLibrary={() => setRoute('library')}
             onOpenArchitecture={() => setRoute('architecture')}
+            onOpenSettings={() => setRoute('settings')}
           />
         )}
 

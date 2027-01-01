@@ -3,7 +3,18 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { z } from 'zod';
 import { getDb } from '../db.js';
-import { createSession, destroySession, hashPassword, mapUserRow, requireAuth, verifyPassword } from '../auth.js';
+import { config, hasGeminiKey } from '../config.js';
+import { encryptSecret, maskApiKey } from '../crypto.js';
+import { verifyGeminiApiKey } from '../gemini.js';
+import {
+  createSession,
+  destroySession,
+  getUserDecryptedGeminiKey,
+  hashPassword,
+  mapUserRow,
+  requireAuth,
+  verifyPassword,
+} from '../auth.js';
 
 const router = Router();
 
@@ -25,6 +36,10 @@ const profileSchema = z.object({
   theme: z.enum(['dark', 'light']).optional(),
   storeImagesConsent: z.boolean().optional(),
   modelTrainingConsent: z.boolean().optional(),
+});
+
+const geminiKeySchema = z.object({
+  apiKey: z.string().trim().min(10, 'API key appears too short.').max(256),
 });
 
 router.post('/register', (req, res) => {
@@ -107,6 +122,153 @@ router.patch('/profile', requireAuth, (req, res) => {
 
   const row = db.prepare(`SELECT * FROM users WHERE id = ?`).get(current.id);
   res.json({ user: mapUserRow(row) });
+});
+
+router.get('/gemini-key', (req, res) => {
+  const serverConfigured = hasGeminiKey();
+  if (req.user && req.user.hasPersonalGeminiKey) {
+    res.json({
+      source: 'user',
+      hasPersonalKey: true,
+      serverConfigured,
+      status: req.user.geminiKeyStatus,
+      maskedKey: req.user.geminiKeyMask,
+      errorMessage: req.user.geminiKeyError,
+      checkedAt: req.user.geminiKeyCheckedAt,
+      generateUrl: 'https://aistudio.google.com/apikey',
+    });
+    return;
+  }
+
+  res.json({
+    source: serverConfigured ? 'server' : 'none',
+    hasPersonalKey: false,
+    serverConfigured,
+    status: serverConfigured ? 'linked' : 'not_available',
+    maskedKey: serverConfigured ? maskApiKey(config.geminiApiKey) : null,
+    errorMessage: null,
+    checkedAt: null,
+    generateUrl: 'https://aistudio.google.com/apikey',
+  });
+});
+
+router.put('/gemini-key', requireAuth, async (req, res) => {
+  const parsed = geminiKeySchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Please paste a valid Gemini API key.' });
+    return;
+  }
+  const apiKey = parsed.data.apiKey;
+  const encrypted = encryptSecret(apiKey);
+  const masked = maskApiKey(apiKey);
+  const verification = await verifyGeminiApiKey(apiKey);
+
+  const db = getDb();
+  const now = new Date().toISOString();
+  db.prepare(
+    `UPDATE users
+     SET gemini_api_key_enc = ?, gemini_key_mask = ?, gemini_key_status = ?, gemini_key_error = ?, gemini_key_checked_at = ?, updated_at = ?
+     WHERE id = ?`
+  ).run(
+    encrypted,
+    masked,
+    verification.status,
+    verification.errorMessage || null,
+    verification.checkedAt,
+    now,
+    req.user!.id
+  );
+
+  const row = db.prepare(`SELECT * FROM users WHERE id = ?`).get(req.user!.id);
+  res.json({
+    source: 'user',
+    hasPersonalKey: true,
+    serverConfigured: hasGeminiKey(),
+    status: verification.status,
+    maskedKey: masked,
+    errorMessage: verification.errorMessage || null,
+    checkedAt: verification.checkedAt,
+    generateUrl: 'https://aistudio.google.com/apikey',
+    user: mapUserRow(row),
+  });
+});
+
+router.post('/gemini-key/test', requireAuth, async (req, res) => {
+  const personalKey = getUserDecryptedGeminiKey(req.user!.id);
+  if (!personalKey) {
+    const serverConfigured = hasGeminiKey();
+    if (!serverConfigured) {
+      res.json({
+        source: 'none',
+        hasPersonalKey: false,
+        serverConfigured: false,
+        status: 'not_available',
+        maskedKey: null,
+        errorMessage: null,
+        checkedAt: new Date().toISOString(),
+        generateUrl: 'https://aistudio.google.com/apikey',
+      });
+      return;
+    }
+    const serverCheck = await verifyGeminiApiKey(config.geminiApiKey);
+    res.json({
+      source: 'server',
+      hasPersonalKey: false,
+      serverConfigured: true,
+      status: serverCheck.status,
+      maskedKey: maskApiKey(config.geminiApiKey),
+      errorMessage: serverCheck.errorMessage || null,
+      checkedAt: serverCheck.checkedAt,
+      generateUrl: 'https://aistudio.google.com/apikey',
+    });
+    return;
+  }
+
+  const verification = await verifyGeminiApiKey(personalKey);
+  const db = getDb();
+  const now = new Date().toISOString();
+  db.prepare(
+    `UPDATE users
+     SET gemini_key_status = ?, gemini_key_error = ?, gemini_key_checked_at = ?, updated_at = ?
+     WHERE id = ?`
+  ).run(verification.status, verification.errorMessage || null, verification.checkedAt, now, req.user!.id);
+
+  const row = db.prepare(`SELECT * FROM users WHERE id = ?`).get(req.user!.id);
+  res.json({
+    source: 'user',
+    hasPersonalKey: true,
+    serverConfigured: hasGeminiKey(),
+    status: verification.status,
+    maskedKey: req.user!.geminiKeyMask,
+    errorMessage: verification.errorMessage || null,
+    checkedAt: verification.checkedAt,
+    generateUrl: 'https://aistudio.google.com/apikey',
+    user: mapUserRow(row),
+  });
+});
+
+router.delete('/gemini-key', requireAuth, (req, res) => {
+  const db = getDb();
+  const now = new Date().toISOString();
+  db.prepare(
+    `UPDATE users
+     SET gemini_api_key_enc = NULL, gemini_key_mask = NULL, gemini_key_status = 'not_available', gemini_key_error = NULL, gemini_key_checked_at = NULL, updated_at = ?
+     WHERE id = ?`
+  ).run(now, req.user!.id);
+
+  const row = db.prepare(`SELECT * FROM users WHERE id = ?`).get(req.user!.id);
+  const serverConfigured = hasGeminiKey();
+  res.json({
+    source: serverConfigured ? 'server' : 'none',
+    hasPersonalKey: false,
+    serverConfigured,
+    status: serverConfigured ? 'linked' : 'not_available',
+    maskedKey: serverConfigured ? maskApiKey(config.geminiApiKey) : null,
+    errorMessage: null,
+    checkedAt: null,
+    generateUrl: 'https://aistudio.google.com/apikey',
+    user: mapUserRow(row),
+  });
 });
 
 router.get('/export', requireAuth, (req, res) => {

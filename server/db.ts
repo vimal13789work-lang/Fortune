@@ -33,6 +33,11 @@ export function initSchema(db: Database.Database) {
       theme TEXT NOT NULL DEFAULT 'dark',
       store_images_consent INTEGER NOT NULL DEFAULT 0,
       model_training_consent INTEGER NOT NULL DEFAULT 0,
+      gemini_api_key_enc TEXT,
+      gemini_key_mask TEXT,
+      gemini_key_status TEXT NOT NULL DEFAULT 'not_available',
+      gemini_key_error TEXT,
+      gemini_key_checked_at TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -107,4 +112,20 @@ export function initSchema(db: Database.Database) {
       last_updated TEXT NOT NULL
     );
   `);
+
+  // Safe idempotent migration for pre-existing SQLite DB files
+  const cols = db.prepare(`PRAGMA table_info(users)`).all() as Array<{ name: string }>;
+  const existing = new Set(cols.map((c) => c.name));
+  const additions: Array<[string, string]> = [
+    ['gemini_api_key_enc', 'TEXT'],
+    ['gemini_key_mask', 'TEXT'],
+    ['gemini_key_status', "TEXT NOT NULL DEFAULT 'not_available'"],
+    ['gemini_key_error', 'TEXT'],
+    ['gemini_key_checked_at', 'TEXT'],
+  ];
+  for (const [colName, colDef] of additions) {
+    if (!existing.has(colName)) {
+      db.exec(`ALTER TABLE users ADD COLUMN ${colName} ${colDef}`);
+    }
+  }
 }

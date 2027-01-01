@@ -9,9 +9,11 @@ interface DashboardProps {
   offlineIds: Set<string>;
   health: HealthStatus | null;
   language: Language;
+  personalKeyStatus?: 'linked' | 'not_available' | 'not_working';
   onStartEngine: (engineId: string) => void;
   onOpenLibrary: () => void;
   onOpenArchitecture: () => void;
+  onOpenSettings: () => void;
 }
 
 export const Dashboard: React.FC<DashboardProps> = ({
@@ -19,9 +21,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
   offlineIds,
   health,
   language,
+  personalKeyStatus,
   onStartEngine,
   onOpenLibrary,
   onOpenArchitecture,
+  onOpenSettings,
 }) => {
   const s = t(language);
   const activeCount = engines.filter((e) => e.status === 'active').length;
@@ -75,23 +79,34 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <CheckCircle2 className="w-3.5 h-3.5" style={{ color: 'var(--accent-gold-bright)' }} />
               {totalSources} {language === 'hi' ? 'सत्यापित स्रोत' : 'Verified Sources'} · {totalDocs} {language === 'hi' ? 'दस्तावेज़' : 'Indexed Docs'}
             </span>
-            <span className="flex items-center gap-1.5">
-              {health?.aiProvider.configured ? (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="flex items-center gap-1.5 hover:underline cursor-pointer"
+            >
+              {personalKeyStatus === 'linked' || health?.aiProvider.configured ? (
                 <>
                   <ShieldCheck className="w-3.5 h-3.5" style={{ color: 'var(--accent-emerald)' }} />
-                  <span>{language === 'hi' ? 'लाइव Gemini AI सक्रिय' : 'Live Gemini AI Active'}</span>
+                  <span style={{ color: 'var(--accent-emerald)' }}>
+                    {language === 'hi' ? 'आपकी API की लिंक है' : 'Your API key is already linked'}
+                  </span>
+                </>
+              ) : personalKeyStatus === 'not_working' ? (
+                <>
+                  <AlertCircle className="w-3.5 h-3.5" style={{ color: 'var(--accent-rose)' }} />
+                  <span style={{ color: 'var(--accent-rose)' }}>
+                    {language === 'hi' ? 'API की काम नहीं कर रही है (सेटिंग्स देखें)' : 'API Key not working (Check Settings)'}
+                  </span>
                 </>
               ) : (
                 <>
-                  <AlertCircle className="w-3.5 h-3.5" style={{ color: 'var(--accent-amber)' }} />
-                  <span>
-                    {language === 'hi'
-                      ? 'ज्ञान-आधार मोड (GEMINI_API_KEY लंबित)'
-                      : 'Knowledge-Grounded Mode (Set GEMINI_API_KEY for Live AI)'}
+                  <AlertCircle className="w-3.5 h-3.5" style={{ color: 'var(--accent-rose)' }} />
+                  <span style={{ color: 'var(--accent-rose)' }}>
+                    {language === 'hi' ? 'API की उपलब्ध नहीं है (सेटिंग्स में जोड़ें)' : 'API Key not available (Add in Settings)'}
                   </span>
                 </>
               )}
-            </span>
+            </button>
           </div>
         </div>
       </section>

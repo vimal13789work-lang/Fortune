@@ -249,3 +249,100 @@ test('End-to-end Express API: health, Range library download + SHA-256, auth, dr
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('Personal Gemini API key encryption, masking, linked/not_working/not_available status, and deletion', async () => {
+  const { encryptSecret, decryptSecret, maskApiKey } = await import('../server/crypto.js');
+
+  const sampleKey = 'AIzaSyTestSecretValue1234567890';
+  const encrypted = encryptSecret(sampleKey);
+  assert.notEqual(encrypted, sampleKey);
+  assert.equal(decryptSecret(encrypted), sampleKey);
+  assert.equal(maskApiKey(sampleKey), 'AIza••••7890');
+
+  const keyTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'arsha-keytest-'));
+  process.env.SQLITE_PATH = path.join(keyTmp, 'keytest.sqlite');
+  process.env.GEMINI_API_KEY = '';
+
+  const app = createApp();
+  const server = app.listen(0);
+  const baseUrl = `http://127.0.0.1:${(server.address() as any).port}`;
+  const originalFetch = globalThis.fetch;
+
+  try {
+    // 1. Register user
+    const reg = await originalFetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Key Tester', email: 'key@example.com', password: 'StrongPassword123!' }),
+    });
+    assert.equal(reg.status, 201);
+    const cookie = reg.headers.get('set-cookie')?.split(';')[0] || '';
+
+    // 2. Initially not_available
+    const s1 = (await (await originalFetch(`${baseUrl}/api/auth/gemini-key`, { headers: { Cookie: cookie } })).json()) as any;
+    assert.equal(s1.status, 'not_available');
+    assert.equal(s1.hasPersonalKey, false);
+    assert.equal(s1.generateUrl, 'https://aistudio.google.com/apikey');
+
+    // 3. Mock Gemini returning 401 -> not_working (and raw key never echoed!)
+    globalThis.fetch = (async (input: any, init?: any) => {
+      const url = typeof input === 'string' ? input : input?.url || '';
+      if (url.includes('generativelanguage.googleapis.com')) {
+        return new Response(JSON.stringify({ error: { message: `API key not valid: ${sampleKey}` } }), {
+          status: 400,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return originalFetch(input, init);
+    }) as typeof fetch;
+
+    const badSave = (await (
+      await originalFetch(`${baseUrl}/api/auth/gemini-key`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({ apiKey: sampleKey }),
+      })
+    ).json()) as any;
+    assert.equal(badSave.status, 'not_working');
+    assert.equal(badSave.hasPersonalKey, true);
+    assert.equal(badSave.maskedKey, 'AIza••••7890');
+    assert.ok(!JSON.stringify(badSave).includes(sampleKey), 'Raw API key must never leak in API response');
+
+    // 4. Mock Gemini returning 200 -> linked (green)
+    globalThis.fetch = (async (input: any, init?: any) => {
+      const url = typeof input === 'string' ? input : input?.url || '';
+      if (url.includes('generativelanguage.googleapis.com')) {
+        return new Response(JSON.stringify({ models: [{ name: 'models/gemini-2.5-flash' }] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return originalFetch(input, init);
+    }) as typeof fetch;
+
+    const retest = (await (
+      await originalFetch(`${baseUrl}/api/auth/gemini-key/test`, {
+        method: 'POST',
+        headers: { Cookie: cookie },
+      })
+    ).json()) as any;
+    assert.equal(retest.status, 'linked');
+    assert.equal(retest.source, 'user');
+    assert.ok(!JSON.stringify(retest).includes(sampleKey), 'Raw API key must never leak on test');
+
+    // 5. Remove key -> back to not_available
+    const removed = (await (
+      await originalFetch(`${baseUrl}/api/auth/gemini-key`, {
+        method: 'DELETE',
+        headers: { Cookie: cookie },
+      })
+    ).json()) as any;
+    assert.equal(removed.status, 'not_available');
+    assert.equal(removed.hasPersonalKey, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+    server.close();
+    closeDb();
+    fs.rmSync(keyTmp, { recursive: true, force: true });
+  }
+});

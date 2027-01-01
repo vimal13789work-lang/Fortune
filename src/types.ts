@@ -2,6 +2,20 @@ export type Language = 'en' | 'hi';
 export type ThemeMode = 'dark' | 'light';
 export type ReadingDepth = 'short' | 'detailed' | 'advanced';
 
+export type GeminiKeyStatus = 'linked' | 'not_available' | 'not_working';
+
+export interface GeminiKeyInfo {
+  source: 'user' | 'server' | 'none';
+  hasPersonalKey: boolean;
+  serverConfigured: boolean;
+  status: GeminiKeyStatus;
+  maskedKey: string | null;
+  errorMessage: string | null;
+  checkedAt: string | null;
+  generateUrl: string;
+  user?: PublicUser;
+}
+
 export interface PublicUser {
   id: string;
   email: string;
@@ -10,6 +24,11 @@ export interface PublicUser {
   theme: ThemeMode;
   storeImagesConsent: boolean;
   modelTrainingConsent: boolean;
+  hasPersonalGeminiKey?: boolean;
+  geminiKeyMask?: string | null;
+  geminiKeyStatus?: GeminiKeyStatus;
+  geminiKeyError?: string | null;
+  geminiKeyCheckedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
