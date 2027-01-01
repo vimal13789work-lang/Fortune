@@ -354,31 +354,30 @@ test('Personal Gemini API key encryption, masking, linked/not_working/not_availa
   }
 });
 
-test('Serverless path resolves to /tmp, Vercel api/index handler returns JSON for /api/* and 404 JSON for unknown /api paths', async () => {
-  const { resolveDataDir } = await import('../server/config.js');
-  const vercelDir = resolveDataDir({ VERCEL: '1' } as any);
-  assert.ok(vercelDir.startsWith(os.tmpdir()), `Expected serverless dir under ${os.tmpdir()}, got ${vercelDir}`);
+test('Pure-JS SHA-256 matches Node crypto and standaloneRuntime works with zero backend server', async () => {
+  const { sha256HexSync } = await import('../server/engines/shared/rag.js');
+  const sample = 'Arsha Vidya — ज्ञान परीक्षण 123';
+  const expected = crypto.createHash('sha256').update(sample, 'utf8').digest('hex');
+  assert.equal(sha256HexSync(sample), expected);
 
-  const { default: handler } = await import('../api/index.js');
-  const http = await import('node:http');
-  const server = http.createServer((req, res) => handler(req, res));
-  server.listen(0);
-  const baseUrl = `http://127.0.0.1:${(server.address() as any).port}`;
+  const { standaloneRuntime } = await import('../src/lib/standaloneRuntime.js');
+  const engRes = standaloneRuntime.engines();
+  assert.equal(engRes.engines.length, 8);
 
-  try {
-    const rHealth = await fetch(`${baseUrl}/api/health`);
-    assert.equal(rHealth.status, 200);
-    assert.match(rHealth.headers.get('content-type') || '', /application\/json/);
-
-    const r404 = await fetch(`${baseUrl}/api/nonexistent-route`);
-    assert.equal(r404.status, 404);
-    assert.match(r404.headers.get('content-type') || '', /application\/json/);
-    const body404 = (await r404.json()) as any;
-    assert.ok(body404.error);
-  } finally {
-    server.close();
-    closeDb();
+  const libRes = standaloneRuntime.libraries();
+  assert.equal(libRes.libraries.length, 7);
+  for (const lib of libRes.libraries) {
+    assert.equal(lib.sha256.length, 64);
+    assert.ok(lib.totalBytes > 0);
   }
+
+  const readRes = await standaloneRuntime.runReading('numerology', {
+    language: 'en',
+    depth: 'detailed',
+    data: { name: 'Aarav Sharma', birthDate: '1995-08-15', system: 'pythagorean', targetYear: 2027 },
+  });
+  assert.equal(readRes.report.engineId, 'numerology');
+  assert.equal(readRes.report.computedMetrics?.lifePath, 2);
 });
 
 test('readJsonResponse produces a clear diagnostic error instead of SyntaxError when receiving HTML', async () => {

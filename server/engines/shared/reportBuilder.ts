@@ -1,4 +1,4 @@
-import { callGemini, type GeminiImagePart } from '../../gemini.js';
+import { callGeminiBridge, type BridgeImagePart } from './geminiBridge.js';
 import type {
   EngineRunInput,
   ReadingDepth,
@@ -44,7 +44,7 @@ export async function buildStructuredReport(params: {
   retrieval: RetrievalResult;
   fallback: DeterministicFallbackSections;
   computedMetrics?: Record<string, any>;
-  geminiImages?: GeminiImagePart[];
+  geminiImages?: BridgeImagePart[];
 }): Promise<StructuredReport> {
   const { engine, input, title, retrieval, fallback, computedMetrics, geminiImages } = params;
   const now = new Date().toISOString();
@@ -73,7 +73,7 @@ Depth requirement: ${input.depth.toUpperCase()} (${
   }).
 `;
 
-  const geminiResult = await callGemini({
+  const geminiResult = await callGeminiBridge({
     systemInstruction: engine.systemInstructions,
     prompt: `${prompt}\n\n${jsonContract}`,
     images: geminiImages,

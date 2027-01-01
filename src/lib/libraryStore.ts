@@ -1,8 +1,10 @@
-import { apiUrl, readJsonResponse } from './api';
+import { apiUrl, detectBackendMode, readJsonResponse } from './api';
+import { standaloneRuntime } from './standaloneRuntime';
 
 /**
  * Genuine IndexedDB offline knowledge library store with:
- * - Chunked HTTP Range downloads (supports real pause, resume, retry)
+ * - Chunked HTTP Range downloads when Express backend is active (pause, resume, retry)
+ * - Direct local package chunking in Standalone Browser Mode (no backend server required)
  * - Percentage + byte progress callbacks
  * - SHA-256 verification via Web Crypto API
  * - Real offline lookup & delete
@@ -102,6 +104,7 @@ interface ActiveDownloadState {
   expectedSha256: string;
   version: string;
   paused: boolean;
+  standaloneSourceBytes?: Uint8Array;
 }
 
 const activeDownloads = new Map<string, ActiveDownloadState>();
@@ -116,19 +119,34 @@ export async function downloadLibraryWithRange(
   onProgress: (p: DownloadProgress) => void
 ): Promise<StoredLibraryRecord> {
   let state = activeDownloads.get(engineId);
+  const mode = await detectBackendMode();
 
   if (!state) {
-    const manifestPath = `/api/libraries/${encodeURIComponent(engineId)}/manifest`;
-    const manifestRes = await fetch(apiUrl(manifestPath), { credentials: 'include' });
-    const manifest = await readJsonResponse<any>(manifestRes, manifestPath);
-    state = {
-      chunks: [],
-      downloadedBytes: 0,
-      totalBytes: Number(manifest.totalBytes),
-      expectedSha256: String(manifest.sha256),
-      version: String(manifest.version),
-      paused: false,
-    };
+    if (mode === 'standalone') {
+      const localPack = standaloneRuntime.getRawLibraryPack(engineId);
+      if (!localPack) throw new Error('Library package not found.');
+      state = {
+        chunks: [],
+        downloadedBytes: 0,
+        totalBytes: localPack.totalBytes,
+        expectedSha256: localPack.sha256,
+        version: localPack.version,
+        paused: false,
+        standaloneSourceBytes: localPack.bytes,
+      };
+    } else {
+      const manifestPath = `/api/libraries/${encodeURIComponent(engineId)}/manifest`;
+      const manifestRes = await fetch(apiUrl(manifestPath), { credentials: 'include' });
+      const manifest = await readJsonResponse<any>(manifestRes, manifestPath);
+      state = {
+        chunks: [],
+        downloadedBytes: 0,
+        totalBytes: Number(manifest.totalBytes),
+        expectedSha256: String(manifest.sha256),
+        version: String(manifest.version),
+        paused: false,
+      };
+    }
     activeDownloads.set(engineId, state);
   } else {
     state.paused = false;
@@ -157,22 +175,29 @@ export async function downloadLibraryWithRange(
 
       const start = state.downloadedBytes;
       const end = Math.min(start + CHUNK_SIZE - 1, state.totalBytes - 1);
-      const res = await fetch(apiUrl(`/api/libraries/${encodeURIComponent(engineId)}/download`), {
-        credentials: 'include',
-        headers: { Range: `bytes=${start}-${end}` },
-      });
 
-      if (res.status !== 206 && res.status !== 200) {
-        throw new Error(`Chunk fetch failed (HTTP ${res.status}).`);
-      }
-
-      const buf = new Uint8Array(await res.arrayBuffer());
-      if (res.status === 200) {
-        state.chunks = [buf];
-        state.downloadedBytes = buf.byteLength;
+      if (state.standaloneSourceBytes) {
+        const slice = state.standaloneSourceBytes.slice(start, end + 1);
+        state.chunks.push(slice);
+        state.downloadedBytes += slice.byteLength;
       } else {
-        state.chunks.push(buf);
-        state.downloadedBytes += buf.byteLength;
+        const res = await fetch(apiUrl(`/api/libraries/${encodeURIComponent(engineId)}/download`), {
+          credentials: 'include',
+          headers: { Range: `bytes=${start}-${end}` },
+        });
+
+        if (res.status !== 206 && res.status !== 200) {
+          throw new Error(`Chunk fetch failed (HTTP ${res.status}).`);
+        }
+
+        const buf = new Uint8Array(await res.arrayBuffer());
+        if (res.status === 200) {
+          state.chunks = [buf];
+          state.downloadedBytes = buf.byteLength;
+        } else {
+          state.chunks.push(buf);
+          state.downloadedBytes += buf.byteLength;
+        }
       }
 
       onProgress({

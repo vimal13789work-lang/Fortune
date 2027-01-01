@@ -1,10 +1,16 @@
 # Arsha Vidya — AI Wisdom & Traditional Knowledge Platform
 
-A modular, full-stack React + TypeScript + Tailwind CSS + Express + SQLite platform where every traditional knowledge discipline runs inside its own **isolated AI engine**, backed by verified historical/academic references, resumable offline knowledge libraries, consent-gated image quality checks, bilingual English/Hindi support, and structured 10-section PDF reports.
+A modular, full-stack React + TypeScript + Tailwind CSS platform where every traditional knowledge discipline runs inside its own **isolated AI engine**, backed by verified historical/academic references, offline IndexedDB knowledge libraries, consent-gated image quality checks, bilingual English/Hindi support, and structured 10-section reports.
 
-## Architecture Overview
+It works seamlessly in **two modes** with **no Vercel dependency**:
+1. **Standalone Browser Mode (Any Static Host — GitHub Pages, Netlify, Cloudflare Pages, Render Static, etc.)**
+   - Automatically activates if `/api/health` is not hosted on the same origin.
+   - Runs **all 7 isolated engines** directly in the browser, stores offline libraries in **IndexedDB** (with pure-JS/Web Crypto SHA-256 verification), stores reading history & dream journal in `localStorage`, and supports personal **Gemini API Key** linking right inside **Settings** (sent directly to Google Gemini via `x-goog-api-key`).
+2. **Full Express + SQLite Backend Mode (`npm run dev`, `npm start`, VPS, Railway, Render Node Service)**
+   - Automatically activates when the Express backend is running at `/api/*` (or pointed to via `VITE_API_BASE_URL`).
+   - Adds **SQLite (`better-sqlite3`)**, `scrypt` hashed auth with `httpOnly` sessions, **AES-256-GCM** encrypted per-user Gemini API key storage, HTTP `Range` (`206 Partial Content`) downloads, consent-gated disk image uploads, and binary `pdfkit` PDF export.
 
-Every active discipline lives under `server/engines/<engine-id>/` and is registered via [`server/engines/registry.ts`](server/engines/registry.ts):
+## Engines
 
 | # | Engine ID | Discipline | Key Capabilities |
 |---|---|---|---|
@@ -19,47 +25,48 @@ Every active discipline lives under `server/engines/<engine-id>/` and is registe
 
 ## Environment Setup
 
-1. Copy `.env.example` to `.env`:
-   ```bash
-   cp .env.example .env
-   ```
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
-3. Run development servers (Express backend on `:3001` + Vite frontend on `:5173`):
-   ```bash
-   npm run dev
-   ```
-4. Build production bundle & run server:
-   ```bash
-   npm run build
-   npm start
-   ```
-5. Run automated tests:
-   ```bash
-   npm test
-   ```
+```bash
+cp .env.example .env
+npm install
+```
 
-## AI & Cost / API Notes
+### Run Development (Frontend `:5173` + Express Backend `:3001`)
+```bash
+npm run dev
+```
 
-- **Live Gemini Synthesis (`GEMINI_API_KEY`)**: Set `GEMINI_API_KEY` inside your backend `.env` (never exposed in frontend code). Google Gemini offers a free tier with rate limits and paid usage tiers via Google AI Studio.
-- **No `GEMINI_API_KEY` Configured**: The platform **never fabricates fake AI responses**. It transparently downgrades to `knowledge_grounded_deterministic` mode using verified knowledge-base retrieval and exact deterministic calculations (Numerology math, full 78-card Tarot deck, Hindi/English dream symbol extractor, Ramal cast, Canvas blur/lighting checks).
-- **Offline Knowledge Libraries**: Download packages in the **Libraries** tab use genuine HTTP `Range` requests (`206 Partial Content`) with pause, resume, retry, Web Crypto SHA-256 checksum verification, and browser **IndexedDB** storage.
+### Build & Run Production (Single Node.js Server on `:3001`)
+```bash
+npm run build
+npm start
+```
 
-## Vercel Deployment Notes
+### Build as a Pure Static Site (No Backend Required)
+```bash
+npm run build:client
+# Serve or upload the dist/ folder to Netlify, Cloudflare Pages, GitHub Pages, etc.
+```
 
-- `vercel.json` and `api/index.ts` provide Vercel compatibility for the SPA frontend and API routes.
-- **SQLite Persistence Caveat**: Serverless functions have ephemeral filesystems. For persistent user accounts, reading history, and uploaded photos in production, deploy the Express + SQLite backend on a persistent container/volume (e.g., Railway, Render, Fly.io, or Cloud Run with volume) or swap `server/db.ts` to a managed SQLite service like Turso (`libSQL`).
+### Run Automated Tests
+```bash
+npm run typecheck && npm test
+```
 
-## Key Features & Privacy Guarantees
+## Personal Gemini API Key
+
+Users can generate their own Gemini API key at **https://aistudio.google.com/apikey** and link it directly inside **Settings → Gemini API Key (Personal)** with live status indicators:
+- **Green:** `Your API key is already linked` / `आपकी API की पहले से लिंक है`
+- **Red:** `API Key not available` / `API की उपलब्ध नहीं है`
+- **Red:** `API Key not working` / `API की काम नहीं कर रही है`
+
+Without an API key, every engine transparently runs in `Knowledge-Base Grounded` mode with **zero fabricated AI responses**.
+
+## Privacy & Safety Guarantees
 
 - **Zero Facial Recognition**: No biometric identity extraction or person matching.
-- **Consent-Gated Uploads**: Photos are written to server disk only when the user checks explicit storage consent; otherwise they remain transient in memory only.
-- **No Model Training**: Uploaded photos are never used for AI training.
-- **Scientific & Ethical Guardrails**: Clear disclaimers on Palmistry, Face Reading, Body Language, Dreams, Tarot, Numerology, and Traditional Vidyas.
-- **Bilingual PDF Export**: Server-side binary PDF download (`pdfkit` with `FreeSans.ttf` Unicode fallback) plus browser Print-to-PDF for crisp Devanagari shaping.
+- **Consent-Gated Uploads**: Photos are written to server disk only with explicit consent (never used for model training).
+- **Scientific & Ethical Guardrails**: Clear disclaimers across every discipline.
 
 ## Verified Research Sources
 
-Each engine embeds verified historical, manuscript, and peer-reviewed references with URLs, including Internet Archive (`Cheiro's Language of the Hand` 1898, `Cheiro's Book of Numbers` 1926, `Brihat Samhita`, `Architecture of Manasara` 1934, `Mayamata` 1985), Project Gutenberg (`The Pictorial Key to the Tarot` 1910, `The Interpretation of Dreams` 1899), Wisdom Library (`Agni Purana` Ch. 229, `Matsya Purana` Ch. 242, Atharvaveda ancillary omens), Encyclopaedia Britannica (`Numerology`, `Pythagoreanism`), and peer-reviewed deception research (`DePaulo et al. 2003`, `PMC7667016`, `PMC10884279`).
+Includes real historical, manuscript, and peer-reviewed URLs from Internet Archive, Project Gutenberg, Wisdom Library, Encyclopaedia Britannica, NIH/PMC (`DePaulo et al. 2003`, `PMC7667016`, `PMC10884279`), and Wikipedia.

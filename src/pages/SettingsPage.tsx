@@ -60,9 +60,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       .catch(() => setKeyInfo(null));
   }, [user?.id]);
 
+  const isStandalone = api.getBackendMode() === 'standalone';
+  const canManageKey = Boolean(user) || isStandalone;
+
   const handleSaveGeminiKey = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user) {
+    if (!canManageKey) {
       onRequireAuth();
       return;
     }
@@ -87,7 +90,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   };
 
   const handleTestGeminiKey = async () => {
-    if (!user) {
+    if (!canManageKey) {
       onRequireAuth();
       return;
     }
@@ -105,7 +108,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   };
 
   const handleRemoveGeminiKey = async () => {
-    if (!user) return;
+    if (!canManageKey) return;
     setKeyBusy(true);
     setKeyFeedback(null);
     try {
@@ -172,7 +175,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 {isHi ? 'आपकी व्यक्तिगत Gemini API की (Personal Key)' : 'Gemini API Key (Personal)'}
               </h2>
               <p className="text-xs mt-0.5 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                {isHi
+                {isStandalone
+                  ? isHi
+                    ? 'हर उपयोगकर्ता अपनी स्वयं की Gemini API की यहाँ लिंक करके सभी 7 इंजनों में लाइव AI संश्लेषण चला सकता है। स्टैंडअलोन मोड में आपकी की केवल इसी ब्राउज़र में सहेजी जाती है और सीधे Google Gemini API को भेजी जाती है।'
+                    : 'Each user can link their own personal Gemini API key to power live AI synthesis across all 7 engines. In Standalone Mode your key stays in this browser only and calls Google Gemini directly.'
+                  : isHi
                   ? 'हर उपयोगकर्ता अपनी स्वयं की Gemini API की यहाँ लिंक करके सभी 7 इंजनों में लाइव AI संश्लेषण चला सकता है। आपकी की AES-256-GCM एन्क्रिप्शन के साथ सर्वर पर सुरक्षित रहती है।'
                   : 'Each user can link their own personal Gemini API key to power live AI synthesis across all 7 engines. Keys are encrypted at rest (AES-256-GCM) and never exposed back to the browser.'}
               </p>
@@ -327,7 +334,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           )}
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {user ? (
+            {canManageKey ? (
               <>
                 <button
                   id="save-gemini-key-btn"
@@ -377,6 +384,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               </button>
             )}
           </div>
+          {isStandalone && (
+            <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              {isHi
+                ? 'स्टैंडअलोन ब्राउज़र मोड सक्रिय है: आपकी की केवल इसी ब्राउज़र के स्थानीय स्टोरेज (localStorage) में सहेजी जाती है और सीधे Google Gemini API से जुड़ती है।'
+                : 'Standalone Browser Mode active: no backend server required. Your key is stored locally in this browser only and sent directly to Google Gemini API.'}
+            </p>
+          )}
         </form>
 
         {/* Step-by-Step Instructions */}
@@ -540,13 +554,35 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <button type="submit" className="btn-gold px-5 py-2.5 rounded-xl text-sm cursor-pointer">
               {isHi ? 'परिवर्तन सहेजें' : 'Save Settings'}
             </button>
-            <a
-              href="/api/auth/export"
-              className="btn-outline-gold px-4 py-2.5 rounded-xl text-sm inline-flex items-center gap-1.5"
+            <button
+              type="button"
+              onClick={async () => {
+                if (isStandalone) {
+                  const data = {
+                    exportedAt: new Date().toISOString(),
+                    mode: 'standalone_browser',
+                    user,
+                    readings: api.readings ? (await api.readings()).readings : [],
+                    dreams: (await api.dreams()).dreams,
+                  };
+                  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = 'arsha-vidya-my-data.json';
+                  document.body.appendChild(a);
+                  a.click();
+                  a.remove();
+                  setTimeout(() => URL.revokeObjectURL(url), 1000);
+                } else {
+                  window.location.href = '/api/auth/export';
+                }
+              }}
+              className="btn-outline-gold px-4 py-2.5 rounded-xl text-sm inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Download className="w-4 h-4" />
               <span>{isHi ? 'मेरा डेटा निर्यात करें (JSON)' : 'Export My Data (JSON)'}</span>
-            </a>
+            </button>
           </div>
 
           <div className="pt-5 border-t space-y-3" style={{ borderColor: 'var(--border-subtle)' }}>

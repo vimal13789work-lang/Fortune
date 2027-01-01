@@ -29,6 +29,7 @@ export function App() {
   const [libraries, setLibraries] = useState<LibrarySummary[]>([]);
   const [offlineIds, setOfflineIds] = useState<Set<string>>(new Set());
   const [health, setHealth] = useState<HealthStatus | null>(null);
+  const [geminiStatus, setGeminiStatus] = useState<'linked' | 'not_available' | 'not_working'>('not_available');
   const [bootError, setBootError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -43,18 +44,19 @@ export function App() {
 
   const loadBootData = () => {
     setBootError(null);
-    Promise.all([api.engines(), api.libraries(), api.health(), api.me()])
-      .then(([engRes, libRes, healthRes, meRes]) => {
+    Promise.all([api.engines(), api.libraries(), api.health(), api.me(), api.getGeminiKeyStatus()])
+      .then(([engRes, libRes, healthRes, meRes, keyRes]) => {
         setEngines(engRes.engines);
         setLibraries(libRes.libraries);
         setHealth(healthRes);
+        setGeminiStatus(keyRes.status);
         if (meRes.user) {
           setUser(meRes.user);
         }
       })
       .catch((err) => {
         setBootError(
-          err?.message || 'Could not reach the backend server. Ensure Express is running on port 3001.'
+          err?.message || 'Could not initialize platform data.'
         );
       });
   };
@@ -121,7 +123,7 @@ export function App() {
             offlineIds={offlineIds}
             health={health}
             language={language}
-            personalKeyStatus={user?.geminiKeyStatus}
+            personalKeyStatus={user?.geminiKeyStatus || geminiStatus}
             onStartEngine={handleStartEngine}
             onOpenLibrary={() => setRoute('library')}
             onOpenArchitecture={() => setRoute('architecture')}
@@ -164,7 +166,10 @@ export function App() {
             theme={theme}
             onLanguageChange={setLanguage}
             onThemeChange={setTheme}
-            onUserUpdated={setUser}
+            onUserUpdated={(updated) => {
+              setUser(updated);
+              api.getGeminiKeyStatus().then((k) => setGeminiStatus(k.status)).catch(() => {});
+            }}
             onRequireAuth={() => setShowAuth(true)}
           />
         )}
